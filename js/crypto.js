@@ -1,5 +1,6 @@
 
 async function deriveLiveCamKey(password, room) {
+
   const enc = new TextEncoder();
 
   const material = await crypto.subtle.importKey(
@@ -29,7 +30,11 @@ async function deriveLiveCamKey(password, room) {
 }
 
 async function liveCamProof(password, room, nonce) {
-  const key = await deriveLiveCamKey(password, room);
+
+  const key = await deriveLiveCamKey(
+    password,
+    room
+  );
 
   const sig = await crypto.subtle.sign(
     "HMAC",
@@ -41,11 +46,14 @@ async function liveCamProof(password, room, nonce) {
   );
 
   return btoa(
-    String.fromCharCode(...new Uint8Array(sig))
+    String.fromCharCode(
+      ...new Uint8Array(sig)
+    )
   );
 }
 
 function randomRoomId() {
+
   const bytes = crypto.getRandomValues(
     new Uint8Array(16)
   );
@@ -57,6 +65,7 @@ function randomRoomId() {
 }
 
 function randomNonce() {
+
   const bytes = crypto.getRandomValues(
     new Uint8Array(32)
   );
@@ -67,21 +76,58 @@ function randomNonce() {
 }
 
 function roomFromUrl() {
+
   return new URLSearchParams(
     location.search
   ).get("room");
 }
 
 function setStatus(value) {
+
   const el = document.getElementById("status");
-  if (el) el.textContent = value;
+
+  if (el) {
+    el.textContent = value;
+  }
 }
 
 function setMessage(value, error = false) {
+
   const el = document.getElementById("message");
 
   if (el) {
     el.textContent = value;
     el.classList.toggle("error", error);
   }
+}
+
+// Relógio atualizado a cada segundo.
+
+function startLiveClock(elementId) {
+
+  const element = document.getElementById(elementId);
+
+  if (!element) return null;
+
+  function updateClock() {
+
+    const now = new Date();
+
+    element.textContent = now.toLocaleString(
+      "pt-BR",
+      {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false
+      }
+    );
+  }
+
+  updateClock();
+
+  return setInterval(updateClock, 1000);
 }

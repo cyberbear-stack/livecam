@@ -1,33 +1,52 @@
 
-<!doctype html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+
   <title>Assistir — LiveCam</title>
+
   <link rel="stylesheet" href="styles.css">
 </head>
+
 <body>
+
 <main class="shell wide">
 
   <header>
-    <a class="brand" href="index.html">Live<span>Cam</span></a>
+    <a class="brand" href="index.html">
+      Live<span>Cam</span>
+    </a>
+
     <p>Visualizador</p>
   </header>
 
   <section class="panel">
 
     <div class="topline">
+
       <h1>Assistir transmissão</h1>
-      <span id="status" class="status">Aguardando</span>
+
+      <span id="status" class="status">
+        Aguardando
+      </span>
+
     </div>
 
-    <label>Senha da transmissão
-      <input id="password" type="password"
-        placeholder="Digite a senha">
+    <label>
+      Senha da transmissão
+
+      <input
+        id="password"
+        type="password"
+        autocomplete="current-password"
+        placeholder="Digite a senha"
+      >
     </label>
 
     <div class="actions">
+
       <button id="connect" class="primary">
         Conectar
       </button>
@@ -35,14 +54,32 @@
       <button id="disconnect" class="danger" disabled>
         Desconectar
       </button>
+
     </div>
 
     <div class="video-wrap">
-      <video id="screen" autoplay playsinline controls></video>
+
+      <video
+        id="screen"
+        autoplay
+        playsinline
+        controls
+      ></video>
+
+      <div id="clock" class="video-clock hidden"></div>
+
+      <span class="live-tag">
+        AO VIVO
+      </span>
+
     </div>
 
     <p id="message" class="message">
       Informe a senha para conectar.
+    </p>
+
+    <p class="fine">
+      Transmissão de áudio e vídeo em tempo real.
     </p>
 
   </section>
@@ -56,5 +93,6 @@
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="js/crypto.js"></script>
 <script src="js/viewer.js"></script>
+
 </body>
 </html>

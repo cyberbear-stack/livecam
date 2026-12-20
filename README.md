@@ -1,63 +1,77 @@
 
 # LiveCam
 
-Transmissão de webcam e áudio via WebRTC.
+Sistema de transmissão de webcam e áudio via WebRTC.
 
-## Características
+## Funcionalidades
 
 - GitHub Pages
-- WebRTC
-- PeerJS para sinalização
-- Webcam
-- Microfone
+- Webcam ao vivo
+- Áudio em tempo real
+- Controle de microfone
+- Relógio na imagem
 - Até cinco espectadores
-- Senha compartilhada
-- Sem gravação
+- Senha de acesso
+- Sem gravação de vídeo
+- Sem gravação de áudio
 - Sem armazenamento de mídia
 
 ## Instalação
 
 1. Envie todos os arquivos para a raiz do repositório livecam.
 2. Acesse Settings no GitHub.
-3. Abra Pages.
+3. Entre em Pages.
 4. Selecione Deploy from a branch.
 5. Escolha a branch main.
-6. Selecione a pasta /(root).
-7. Salve.
+6. Selecione /(root).
+7. Clique em Save.
 
-O endereço será:
+Endereço:
 
 https://SEU_USUARIO.github.io/livecam/
 
-## Utilização
+## Como transmitir
 
 1. Abra o site.
 2. Clique em Iniciar transmissão.
-3. Informe uma senha com pelo menos oito caracteres.
-4. Permita câmera e microfone.
+3. Informe uma senha.
+4. Permita acesso à câmera e ao microfone.
 5. Copie o link gerado.
-6. Envie o link aos espectadores.
-7. Compartilhe a senha.
-8. Os espectadores abrem o link e digitam a senha.
+6. Compartilhe o link e a senha.
+
+## Controle de microfone
+
+O botão Silenciar microfone desativa a trilha
+de áudio sem interromper o vídeo.
+
+O botão Ativar microfone reativa o áudio.
+
+## Relógio
+
+O relógio é atualizado a cada segundo
+e aparece sobre o vídeo.
+
+O horário é local do dispositivo que
+está exibindo a transmissão.
 
 ## Privacidade
 
-O projeto não possui funcionalidades de gravação ou
-upload de mídia.
+O projeto não implementa gravação ou upload
+de áudio e vídeo.
 
-O áudio e vídeo são transportados via WebRTC.
+O transporte de mídia utiliza WebRTC.
 
-A sinalização utiliza o serviço PeerJS.
+O PeerJS é utilizado como serviço de sinalização.
 
-## Limitações
+## Limitações de segurança
 
-O GitHub Pages não oferece autenticação de servidor.
+GitHub Pages não oferece autenticação de servidor.
 
-A senha é validada pelo navegador transmissor e não
-representa uma barreira de segurança de servidor.
+A senha é validada pelo navegador transmissor.
+Isso não substitui autenticação robusta no servidor.
 
-A versão padrão utiliza infraestrutura pública de
-sinalização e não configura servidor TURN próprio.
+O projeto utiliza infraestrutura pública de sinalização
+e não configura servidor TURN próprio.
 
-Para ambientes sensíveis, recomenda-se implementar
-backend de autenticação e infraestrutura WebRTC própria.
+Para uso sensível, implemente backend próprio,
+autenticação de servidor e infraestrutura WebRTC adequada.
