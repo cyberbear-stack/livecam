@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f8fa">
+  <title>Webcam Live</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./"><span class="brand-mark">●</span> Webcam Live</a>
+    <span class="secure-note">Transmissão via WebRTC</span>
+  </header>
+
+  <main class="shell">
+    <section class="intro">
+      <p class="eyebrow">TRANSMISSÃO EM TEMPO REAL</p>
+      <h1>Seu espaço ao vivo.</h1>
+      <p class="subtitle">Inicie sua webcam e compartilhe o link com quem deseja assistir.</p>
+    </section>
+
+    <section class="layout">
+      <div class="video-card">
+        <div class="video-wrap">
+          <video id="video" autoplay playsinline controls></video>
+          <div id="video-placeholder" class="placeholder">
+            <div class="camera-icon">▣</div>
+            <strong>A transmissão aparecerá aqui</strong>
+            <span>Inicie uma live ou abra um link de transmissão.</span>
+          </div>
+          <div id="live-badge" class="live-badge" hidden><i></i> AO VIVO</div>
+        </div>
+        <div class="video-footer">
+          <div>
+            <strong id="video-title">Nenhuma transmissão ativa</strong>
+            <p id="video-status">Pronto para conectar</p>
+          </div>
+          <span id="viewer-count" class="viewer-count">0 espectadores</span>
+        </div>
+      </div>
+
+      <aside class="panel">
+        <div class="tabs" role="tablist">
+          <button class="tab active" id="broadcast-tab" role="tab" aria-selected="true">Transmitir</button>
+          <button class="tab" id="watch-tab" role="tab" aria-selected="false">Assistir</button>
+        </div>
+
+        <section id="broadcast-panel" class="tab-panel">
+          <h2>Começar transmissão</h2>
+          <p class="muted">Permita o acesso à câmera e ao microfone quando o navegador solicitar.</p>
+          <label class="field-label" for="stream-title">Nome da live</label>
+          <input id="stream-title" type="text" maxlength="70" value="Minha transmissão ao vivo" placeholder="Ex.: Estúdio ao vivo">
+          <div class="button-row">
+            <button id="start-btn" class="button primary">Iniciar webcam</button>
+            <button id="stop-btn" class="button secondary" disabled>Encerrar</button>
+          </div>
+          <div class="share-box">
+            <label class="field-label" for="share-link">Link público para assistir</label>
+            <div class="copy-row">
+              <input id="share-link" type="text" readonly placeholder="O link será criado ao iniciar">
+              <button id="copy-btn" class="button copy" disabled>Copiar</button>
+            </div>
+            <small>Qualquer pessoa com este link poderá tentar assistir enquanto a live estiver ativa.</small>
+          </div>
+        </section>
+
+        <section id="watch-panel" class="tab-panel" hidden>
+          <h2>Assistir a uma live</h2>
+          <p class="muted">Cole o link compartilhado pelo transmissor ou informe o código da sala.</p>
+          <label class="field-label" for="room-input">Link ou código da transmissão</label>
+          <input id="room-input" type="text" placeholder="Cole o link ou código da sala">
+          <button id="join-btn" class="button primary full">Conectar à transmissão</button>
+          <p class="hint">A transmissão depende de uma conexão de rede compatível. O navegador pode solicitar permissão para reproduzir áudio.</p>
+        </section>
+
+        <div id="notice" class="notice" role="status" aria-live="polite">Configure o Firebase para ativar o serviço.</div>
+      </aside>
+    </section>
+
+    <section class="privacy-strip">
+      <strong>Privacidade:</strong> esta aplicação não grava nem armazena áudio ou vídeo.
+      O Firebase troca apenas dados temporários de conexão para estabelecer o WebRTC.
+    </section>
+
+    <section class="info-grid">
+      <article><span class="info-number">01</span><h3>Configure uma vez</h3><p>Conecte o projeto a um banco Firebase Realtime Database gratuito.</p></article>
+      <article><span class="info-number">02</span><h3>Publique no GitHub Pages</h3><p>O site é estático; não é necessário manter um servidor próprio ligado.</p></article>
+      <article><span class="info-number">03</span><h3>Compartilhe o link</h3><p>O vídeo e o áudio são enviados usando WebRTC diretamente aos espectadores.</p></article>
+    </section>
+
+    <footer>Webcam Live · Use somente para transmitir conteúdo que você tem autorização para compartilhar.</footer>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
