@@ -12,9 +12,11 @@ Câmera ao vivo para até **5 pessoas**, com **senha**, sem gravação.
 
 ## 1. Site (GitHub Pages)
 
-O site já está publicado. Para atualizar, envie para o repositório `livecam`
-os arquivos `index.html`, `viewer.html`, `styles.css` e a pasta `js/`.
-(Sites antigos continuam funcionando com o transmissor novo.)
+Envie para o repositório `livecam` os arquivos `index.html`, `viewer.html`,
+`styles.css` e a pasta `js/` (com `crypto.js`, `signal.js` e `viewer.js`).
+
+**Importante:** o site e o transmissor precisam ser da mesma versão. Ao
+atualizar o transmissor, atualize também o site.
 
 ## 2. Instalar o transmissor no computador da câmera
 
@@ -86,9 +88,12 @@ sozinha.
 
 ## Se não funcionar
 
-- **A janela mostra "CONECTANDO…" e não passa para "NO AR":** o computador
-  da câmera não alcança o servidor de apresentação (`0.peerjs.com`). Confira a
-  internet; antivírus ou rede de empresa podem bloquear.
+- **A janela mostra "CONECTANDO AOS SERVIDORES…" e não passa para "NO AR":**
+  o computador da câmera não alcança nenhum dos servidores de apresentação.
+  Confira a internet; antivírus ou rede de empresa podem bloquear.
+- **O navegador diz "O transmissor não respondeu":** confira se a janela do
+  transmissor está aberta e mostra **● NO AR**, e se o site no GitHub foi
+  atualizado junto com o transmissor.
 - **"NO AR", mas quem assiste fica em "Conectando o vídeo…":** a rede de um
   dos lados bloqueia a conexão direta (comum em 4G e redes de empresa). Teste
   em outra rede (ex.: Wi-Fi de casa). Para esses casos dá para configurar um
@@ -122,11 +127,13 @@ atalhos, a regra do Firewall e as regras do Windows Update.
 - O vídeo vai **direto** do computador da câmera para cada espectador (WebRTC,
   criptografado). Não passa pelo GitHub nem por nenhum servidor, e nada é
   gravado.
-- Um servidor gratuito (PeerJS) só faz a "apresentação" inicial entre o
-  transmissor e quem assiste.
+- Servidores gratuitos (MQTT da EMQX, HiveMQ e Mosquitto, e o PeerJS) só
+  fazem a "apresentação" inicial entre o transmissor e quem assiste. São usados
+  todos ao mesmo tempo: basta um funcionar. As mensagens que passam por eles
+  são **criptografadas com a senha** (AES-GCM), então esses servidores não
+  conseguem ler nada nem se passar por quem assiste.
 - A senha não é guardada em lugar nenhum: o transmissor guarda apenas uma
-  chave derivada dela. Ela também nunca é enviada pela rede: o espectador
-  prova que a conhece respondendo a um desafio criptográfico.
+  chave derivada dela, e ela nunca é enviada pela rede.
 
 ## Internet
 

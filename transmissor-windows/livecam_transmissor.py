@@ -29,6 +29,7 @@ import hmac
 import json
 import os
 import queue
+import re
 import secrets
 import subprocess
 import sys
@@ -46,8 +47,14 @@ os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")
 
 APP_NAME = "LiveCam Transmissor"
 DEFAULT_SITE = "https://cyberbear-stack.github.io/livecam/"
-DEFAULT_SIGNAL = "wss://0.peerjs.com:443/"   # servidor gratuito de "apresentação"
-PEER_KEY = "peerjs"
+# Servidores gratuitos de "apresentação" (iguais aos do js/crypto.js do site).
+# São usados todos ao mesmo tempo: basta um funcionar.
+DEFAULT_SERVERS = [
+    "mqtt:wss://broker.emqx.io:8084/mqtt",
+    "mqtt:wss://broker.hivemq.com:8884/mqtt",
+    "mqtt:wss://test.mosquitto.org:8081/mqtt",
+    "peerjs:wss://0.peerjs.com:443/",
+]
 MAX_VIEWERS = 5
 STUN_SERVERS = ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"]
 PBKDF2_ITERATIONS = 180000                    # igual ao js/crypto.js do site
@@ -953,27 +960,90 @@ def make_tracks(camera, mic):
 
 
 # ----------------------------------------------------------------------------
-# Servidor de sinalização (apenas "apresenta" transmissor e espectadores)
+# Servidores de "apresentação" (só trocam mensagens curtas e criptografadas;
+# o vídeo não passa por eles). São usados vários ao mesmo tempo.
 # ----------------------------------------------------------------------------
 
-class Signaling:
-    def __init__(self, base_url, peer_id, token, on_message):
-        if not base_url.endswith("/"):
-            base_url += "/"
-        self.url = (f"{base_url}peerjs?key={PEER_KEY}&id={peer_id}"
-                    f"&token={token}&version=1.5.5")
-        self.on_message = on_message
-        self.ws = None
-        self.online = False
+def parse_servers(specs):
+    out = []
+    for spec in specs:
+        kind, _, url = spec.partition(":")
+        if kind in ("mqtt", "peerjs") and url.startswith(("ws://", "wss://")):
+            out.append((kind, url))
+    return out
 
-    async def send(self, msg):
+
+def server_name(url):
+    return url.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
+
+
+def topic_prefix(room):
+    tag = hashlib.sha256(("livecam-topic:" + room).encode()).hexdigest()[:32]
+    return "livecam2/" + tag
+
+
+def enc_key(key):
+    return hmac.new(key, b"livecam-v2-enc", hashlib.sha256).digest()
+
+
+def seal(ek, vid, obj):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    iv = secrets.token_bytes(12)
+    ct = AESGCM(ek).encrypt(iv, json.dumps(obj).encode(), vid.encode())
+    return b64(iv + ct)
+
+
+def unseal(ek, vid, text):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    raw = base64.b64decode(text)
+    return json.loads(AESGCM(ek).decrypt(raw[:12], raw[12:], vid.encode()))
+
+
+class Link:
+    """Conexão com um servidor, com reconexão automática."""
+
+    def __init__(self, url, on_envelope):
+        self.url = url
+        self.name = server_name(url)
+        self.on_envelope = on_envelope
+        self.online = False
+        self.ws = None
+        self._failures = 0
+
+    def _failed(self, e):
+        self._failures += 1
+        if self._failures in (1, 10) or self._failures % 60 == 0:
+            log(f"Servidor {self.name}: sem conexão ({type(e).__name__}). Tentando de novo…")
+
+    def _went_online(self):
+        self.online = True
+        self._failures = 0
+        log(f"Servidor {self.name}: conectado.")
+
+    def _went_offline(self):
+        if self.online:
+            log(f"Servidor {self.name}: conexão caiu. Reconectando…")
+        self.online = False
+        self.ws = None
+
+
+class PeerLink(Link):
+    """Servidor PeerJS (0.peerjs.com)."""
+
+    def __init__(self, url, room, token, on_envelope):
+        super().__init__(url, on_envelope)
+        if not url.endswith("/"):
+            url += "/"
+        self.ws_url = (f"{url}peerjs?key=peerjs&id=livecam-{room}"
+                       f"&token={token}&version=1.5.5")
+
+    async def send(self, address, env):
         ws = self.ws
-        if ws is None:
-            return
-        try:
-            await ws.send(json.dumps(msg))
-        except Exception:
-            pass
+        if ws is not None:
+            try:
+                await ws.send(json.dumps({"type": "ANSWER", "dst": address, "payload": env}))
+            except Exception:
+                pass
 
     async def _heartbeat(self, ws):
         while True:
@@ -982,12 +1052,11 @@ class Signaling:
 
     async def run(self):
         import websockets
-        failures = 0
         while True:
             hb = None
-            wait = 5
+            wait = 10
             try:
-                async with websockets.connect(self.url, open_timeout=20, ping_interval=20,
+                async with websockets.connect(self.ws_url, open_timeout=20, ping_interval=20,
                                               ping_timeout=20, max_size=2 ** 22) as ws:
                     self.ws = ws
                     hb = asyncio.create_task(self._heartbeat(ws))
@@ -998,34 +1067,136 @@ class Signaling:
                             continue
                         kind = msg.get("type")
                         if kind == "OPEN":
-                            self.online = True
-                            failures = 0
-                            log("NO AR: conectado ao servidor. Espectadores já podem entrar.")
+                            self._went_online()
                         elif kind == "ID-TAKEN":
-                            log("O link ainda está preso a uma sessão anterior. "
-                                "Aguardando liberar (até 1 minuto)…")
-                            wait = 15
+                            wait = 20
                             break
-                        elif kind == "ERROR":
-                            log(f"Servidor informou erro: {msg.get('payload')}")
-                        else:
-                            self.on_message(msg)
+                        elif kind == "OFFER" and msg.get("src") and isinstance(
+                                msg.get("payload"), dict):
+                            self.on_envelope(msg["payload"], self, msg["src"])
             except asyncio.CancelledError:
                 raise
             except Exception as e:
-                failures += 1
-                if failures in (1, 5) or failures % 30 == 0:
-                    log(f"Sem conexão com o servidor ({type(e).__name__}: {e}). "
-                        "Verifique a internet. Tentando de novo…")
+                self._failed(e)
             finally:
                 if hb:
                     hb.cancel()
-                if self.online:
-                    log("Conexão com o servidor caiu. Quem já assiste continua vendo. "
-                        "Reconectando…")
-                self.ws = None
-                self.online = False
+                self._went_offline()
             await asyncio.sleep(wait)
+
+
+def _mqtt_len(n):
+    out = bytearray()
+    while True:
+        b = n % 128
+        n //= 128
+        if n:
+            b |= 0x80
+        out.append(b)
+        if not n:
+            return bytes(out)
+
+
+def _mqtt_str(text):
+    b = text.encode()
+    return len(b).to_bytes(2, "big") + b
+
+
+def _mqtt_packet(first, body):
+    return bytes([first]) + _mqtt_len(len(body)) + body
+
+
+class MqttLink(Link):
+    """Servidor MQTT público (por WebSocket seguro)."""
+
+    def __init__(self, url, prefix, on_envelope):
+        super().__init__(url, on_envelope)
+        self.prefix = prefix
+        self.host_topic = prefix + "/h"
+
+    async def send(self, address, env):
+        ws = self.ws
+        if ws is not None:
+            try:
+                body = _mqtt_str(address) + json.dumps(env).encode()
+                await ws.send(_mqtt_packet(0x30, body))
+            except Exception:
+                pass
+
+    async def _pinger(self, ws):
+        while True:
+            await asyncio.sleep(20)
+            await ws.send(bytes([0xC0, 0]))
+
+    def _packets(self, buf):
+        """Separa os pacotes MQTT completos que estão no buffer."""
+        out = []
+        while len(buf) >= 2:
+            length, mult, i, done = 0, 1, 1, False
+            while i < len(buf) and i <= 4:
+                b = buf[i]
+                i += 1
+                length += (b & 127) * mult
+                mult *= 128
+                if not b & 0x80:
+                    done = True
+                    break
+            if not done or len(buf) < i + length:
+                break
+            out.append((buf[0], bytes(buf[i:i + length])))
+            del buf[:i + length]
+        return out
+
+    async def run(self):
+        import websockets
+        while True:
+            pinger = None
+            try:
+                async with websockets.connect(self.url, subprotocols=["mqtt"], open_timeout=20,
+                                              ping_interval=None, max_size=2 ** 22) as ws:
+                    client_id = "lch" + secrets.token_hex(8)
+                    await ws.send(_mqtt_packet(0x10, _mqtt_str("MQTT") + bytes([4, 0x02, 0, 60])
+                                               + _mqtt_str(client_id)))
+                    buf = bytearray()
+                    while True:
+                        data = await asyncio.wait_for(ws.recv(), timeout=90)
+                        if isinstance(data, str):
+                            data = data.encode()
+                        buf.extend(data)
+                        for first, body in self._packets(buf):
+                            kind = first >> 4
+                            if kind == 2:                     # CONNACK
+                                if len(body) < 2 or body[1] != 0:
+                                    raise ConnectionError(f"recusado (código {body[1:2].hex()})")
+                                await ws.send(_mqtt_packet(0x82, b"\x00\x01"
+                                                           + _mqtt_str(self.host_topic) + b"\x00"))
+                            elif kind == 9:                   # SUBACK
+                                self.ws = ws
+                                self._went_online()
+                                pinger = asyncio.create_task(self._pinger(ws))
+                            elif kind == 3:                   # PUBLISH
+                                qos = (first >> 1) & 3
+                                tlen = int.from_bytes(body[:2], "big")
+                                topic = body[2:2 + tlen].decode(errors="replace")
+                                start = 2 + tlen + (2 if qos else 0)
+                                if topic != self.host_topic:
+                                    continue
+                                try:
+                                    env = json.loads(body[start:])
+                                except ValueError:
+                                    continue
+                                vid = env.get("from") if isinstance(env, dict) else None
+                                if isinstance(vid, str) and re.fullmatch(r"[0-9a-f]{24}", vid):
+                                    self.on_envelope(env, self, f"{self.prefix}/v/{vid}")
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                self._failed(e)
+            finally:
+                if pinger:
+                    pinger.cancel()
+                self._went_offline()
+            await asyncio.sleep(10)
 
 
 # ----------------------------------------------------------------------------
@@ -1033,40 +1204,55 @@ class Signaling:
 # ----------------------------------------------------------------------------
 
 class Viewer:
-    def __init__(self, vid):
+    def __init__(self, vid, link, address):
         self.id = vid
-        self.nonce = None
+        self.link = link
+        self.address = address
         self.pc = None
-        self.authenticated = False
         self.connected = False
         self.since = time.time()
         self.last_seen = time.time()
 
 
 class Host:
-    def __init__(self, cfg, camera, mic, signal_url):
-        self.key = bytes.fromhex(cfg["key"])
+    def __init__(self, cfg, camera, mic, servers):
+        self.set_key(cfg["key"])
         self.camera = camera
         self.mic = mic
         self.turn = cfg.get("turn") or []
         if isinstance(self.turn, dict):
             self.turn = [self.turn]
         self.viewers = {}
+        self.seen = {}          # pedidos já atendidos (evita repetição)
+        self.denied = {}
         self.tasks = set()
         self.CameraTrack, self.MicTrack = make_tracks(camera, mic)
-        self.signaling = Signaling(signal_url, "livecam-" + cfg["room"], cfg["token"],
-                                   self._on_message)
+        prefix = topic_prefix(cfg["room"])
+        self.links = []
+        for kind, url in servers:
+            if kind == "mqtt":
+                self.links.append(MqttLink(url, prefix, self._on_envelope))
+            else:
+                self.links.append(PeerLink(url, cfg["room"], cfg["token"], self._on_envelope))
+
+    def set_key(self, key_hex):
+        self.ek = enc_key(bytes.fromhex(key_hex))
+
+    def online_count(self):
+        return sum(1 for link in self.links if link.online)
 
     def watching(self):
-        return sum(1 for v in self.viewers.values() if v.authenticated)
+        return len(self.viewers)
 
-    def _on_message(self, msg):
-        task = asyncio.ensure_future(self._handle(msg))
+    def _on_envelope(self, env, link, address):
+        task = asyncio.ensure_future(self._handle(env, link, address))
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
 
-    async def _reply(self, dst, payload):
-        await self.signaling.send({"type": "ANSWER", "dst": dst, "payload": payload})
+    async def _send(self, v, obj):
+        obj["dir"] = "h"
+        obj["vid"] = v.id
+        await v.link.send(v.address, {"v": 2, "c": seal(self.ek, v.id, obj)})
 
     def _ice_for_viewer(self):
         servers = [{"urls": url} for url in STUN_SERVERS]
@@ -1075,63 +1261,51 @@ class Host:
                 servers.append({k: t[k] for k in ("urls", "username", "credential") if k in t})
         return servers
 
-    async def _handle(self, msg):
-        kind = msg.get("type")
-        src = msg.get("src")
-        if not src:
+    async def _handle(self, env, link, address):
+        if not isinstance(env, dict) or env.get("v") != 2:
             return
-        if kind in ("LEAVE", "EXPIRE"):
-            await self.drop(src, quiet=True)
+        vid, c = env.get("from"), env.get("c")
+        if not isinstance(vid, str) or not re.fullmatch(r"[0-9a-f]{24}", vid) or not c:
             return
-        if kind != "OFFER":
+        try:
+            msg = unseal(self.ek, vid, c)
+        except Exception:
+            # Não deu para abrir: a senha digitada está errada.
+            if vid not in self.denied:
+                self.denied[vid] = time.time()
+                log("Tentativa com senha incorreta recusada.")
+            await link.send(address, {"v": 2, "denied": True})
             return
-        payload = msg.get("payload") or {}
-        step = payload.get("t")
+        if not isinstance(msg, dict) or msg.get("vid") != vid or msg.get("dir") != "v":
+            return
+        step = msg.get("t")
 
         try:
             if step == "hello":
-                await self.drop(src, quiet=True)
-                v = Viewer(src)
-                v.nonce = secrets.token_bytes(32)
-                self.viewers[src] = v
-                await self._reply(src, {"t": "challenge", "nonce": b64(v.nonce)})
-
-            elif step == "proof":
-                v = self.viewers.get(src)
-                if not v or not v.nonce or v.authenticated:
+                if vid in self.seen:          # mesmo pedido chegando por outro servidor
                     return
-                nonce, v.nonce = v.nonce, None
-                expected = hmac.new(self.key, nonce, hashlib.sha256).digest()
-                try:
-                    given = base64.b64decode(payload.get("proof", ""))
-                except Exception:
-                    given = b""
-                if not hmac.compare_digest(expected, given):
-                    log("Tentativa com senha incorreta recusada.")
-                    await self._reply(src, {"t": "denied"})
-                    await self.drop(src, quiet=True)
-                    return
+                self.seen[vid] = time.time()
+                v = Viewer(vid, link, address)
                 if self.watching() >= MAX_VIEWERS:
                     log(f"Espectador recusado: limite de {MAX_VIEWERS} atingido.")
-                    await self._reply(src, {"t": "full"})
-                    await self.drop(src, quiet=True)
+                    await self._send(v, {"t": "full"})
                     return
-                v.authenticated = True
-                log("Senha correta. Conectando o vídeo de um espectador…")
+                self.viewers[vid] = v
+                log(f"Senha correta (via {link.name}). Conectando o vídeo de um espectador…")
                 await self._start_media(v)
 
             elif step == "answer":
-                v = self.viewers.get(src)
+                v = self.viewers.get(vid)
                 if v and v.pc and v.pc.signalingState == "have-local-offer":
                     from aiortc import RTCSessionDescription
                     await v.pc.setRemoteDescription(
-                        RTCSessionDescription(sdp=payload.get("sdp", ""), type="answer"))
+                        RTCSessionDescription(sdp=msg.get("sdp", ""), type="answer"))
 
             elif step == "bye":
-                await self.drop(src)
+                await self.drop(vid)
         except Exception as e:
             log(f"Erro ao atender espectador: {e}")
-            await self.drop(src, quiet=True)
+            await self.drop(vid, quiet=True)
 
     async def _start_media(self, v):
         from aiortc import RTCConfiguration, RTCIceServer, RTCPeerConnection
@@ -1156,11 +1330,12 @@ class Host:
                 return
             if pc.connectionState == "connected":
                 v.connected = True
+                v.last_seen = time.time()
                 log(f"Espectador assistindo ({self.watching()} de {MAX_VIEWERS}).")
             elif pc.connectionState in ("failed", "closed"):
                 if not v.connected:
                     log("Não foi possível ligar o vídeo direto com um espectador "
-                        "(rede bloqueando a conexão). Ele vai tentar de novo.")
+                        "(a rede bloqueou a conexão). Ele vai tentar de novo.")
                 await self.drop(v.id)
 
         pc.addTrack(self.CameraTrack())
@@ -1169,8 +1344,8 @@ class Host:
 
         await pc.setLocalDescription(await pc.createOffer())
         v.last_seen = time.time()
-        await self._reply(v.id, {"t": "offer", "sdp": pc.localDescription.sdp,
-                                 "ice": self._ice_for_viewer()})
+        await self._send(v, {"t": "offer", "sdp": pc.localDescription.sdp,
+                             "ice": self._ice_for_viewer()})
 
     async def drop(self, vid, quiet=False):
         v = self.viewers.pop(vid, None)
@@ -1181,7 +1356,7 @@ class Host:
                 await v.pc.close()
             except Exception:
                 pass
-        if v.authenticated and not quiet:
+        if v.connected and not quiet:
             log(f"Espectador saiu ({self.watching()} de {MAX_VIEWERS}).")
 
     async def watchdog(self):
@@ -1190,29 +1365,39 @@ class Host:
             await asyncio.sleep(5)
             now = time.time()
             for vid, v in list(self.viewers.items()):
-                if not v.authenticated and now - v.since > 30:
+                if not v.connected and now - v.since > 40:
                     await self.drop(vid, quiet=True)
-                elif v.authenticated and now - v.last_seen > 30:
+                elif v.connected and now - v.last_seen > 30:
                     await self.drop(vid)
+            for table in (self.seen, self.denied):
+                for vid, t in list(table.items()):
+                    if now - t > 7200:
+                        del table[vid]
             if now - last_status > 600:
                 last_status = now
-                state = "no ar" if self.signaling.online else "reconectando"
-                log(f"Situação: {state}, {self.watching()} espectador(es).")
+                log(f"Situação: {self.online_count()} de {len(self.links)} servidores "
+                    f"conectados, {self.watching()} espectador(es).")
+
+    async def run(self):
+        await asyncio.gather(self.watchdog(), *(link.run() for link in self.links))
 
     async def shutdown(self):
-        for vid in list(self.viewers):
-            await self._reply(vid, {"t": "bye"})
+        for vid, v in list(self.viewers.items()):
+            try:
+                await self._send(v, {"t": "bye"})
+            except Exception:
+                pass
             await self.drop(vid, quiet=True)
 
 
 class Engine:
     """Roda a transmissão (asyncio) numa thread separada da janela."""
 
-    def __init__(self, cfg, camera, mic, signal_url):
+    def __init__(self, cfg, camera, mic, servers):
         self.cfg = cfg
         self.camera = camera
         self.mic = mic
-        self.signal_url = signal_url
+        self.servers = servers
         self.host = None
         self.loop = None
         self.thread = None
@@ -1224,14 +1409,19 @@ class Engine:
 
     @property
     def online(self):
-        return bool(self.host and self.host.signaling.online)
+        return bool(self.host and self.host.online_count())
+
+    def servers_text(self):
+        if not self.host:
+            return ""
+        return f"Servidores de conexão: {self.host.online_count()} de {len(self.host.links)}"
 
     def watching(self):
         return self.host.watching() if self.host else 0
 
     def set_key(self, key_hex):
         if self.host:
-            self.host.key = bytes.fromhex(key_hex)
+            self.host.set_key(key_hex)
 
     def start(self):
         if self.running:
@@ -1272,17 +1462,20 @@ class Engine:
 
     async def _main(self):
         self._stop = asyncio.Event()
-        log("Transmissão iniciada. Conectando ao servidor…")
+        names = ", ".join(server_name(url) for _k, url in self.servers)
+        log(f"Transmissão iniciada. Conectando aos servidores ({names})…")
         while not self._stop.is_set():
-            host = Host(self.cfg, self.camera, self.mic, self.signal_url)
+            host = Host(self.cfg, self.camera, self.mic, self.servers)
             self.host = host
-            work = asyncio.ensure_future(asyncio.gather(host.signaling.run(), host.watchdog()))
+            work = asyncio.ensure_future(host.run())
             stopper = asyncio.ensure_future(self._stop.wait())
             await asyncio.wait({work, stopper}, return_when=asyncio.FIRST_COMPLETED)
             if self._stop.is_set():
-                # Avisa os espectadores enquanto o servidor ainda está conectado.
+                # Avisa os espectadores enquanto os servidores ainda estão conectados.
                 await host.shutdown()
-                host.signaling.online = False
+                await asyncio.sleep(0.3)
+                for link in host.links:
+                    link.online = False
             work.cancel()
             stopper.cancel()
             try:
@@ -1316,7 +1509,7 @@ class App:
 
         self.camera = Camera()
         self.mic = Microphone()
-        self.engine = Engine(self.cfg, self.camera, self.mic, args.sinalizacao)
+        self.engine = Engine(self.cfg, self.camera, self.mic, server_list(self.cfg, args))
         self._photo = None
         self._tick = 0
 
@@ -1362,6 +1555,8 @@ class App:
         self.status = tk.Label(top, text="PARADO", font=("Segoe UI", 12, "bold"),
                                fg="white", bg="#777777", padx=14, pady=6)
         self.status.pack(side="right")
+        self.servers_state = ttk.Label(top, text="", style="Hint.TLabel")
+        self.servers_state.pack(side="right", padx=10)
 
         body = ttk.Frame(root, padding=(14, 6))
         body.pack(fill="both", expand=True)
@@ -1642,7 +1837,10 @@ class App:
             text = f"● NO AR  —  {n} de {MAX_VIEWERS} assistindo"
             color, button = "#1f8a4c", "■  Parar transmissão"
         else:
-            text, color, button = "CONECTANDO…", "#c77d12", "■  Parar transmissão"
+            text, color, button = "CONECTANDO AOS SERVIDORES…", "#c77d12", "■  Parar transmissão"
+        servers = self.engine.servers_text() if self.engine.running else ""
+        if self.servers_state.cget("text") != servers:
+            self.servers_state.configure(text=servers)
         if self.status.cget("text") != text:
             self.status.configure(text=text, bg=color)
         if self.go.cget("text") != button:
@@ -1717,6 +1915,17 @@ class App:
 # Principal
 # ----------------------------------------------------------------------------
 
+def server_list(cfg, args):
+    """Servidores: --servidores (testes), "servers" no config.json ou os padrões."""
+    if args.servidores:
+        specs = args.servidores.split(",")
+    elif isinstance(cfg.get("servers"), list) and cfg["servers"]:
+        specs = cfg["servers"]
+    else:
+        specs = DEFAULT_SERVERS
+    return parse_servers(specs) or parse_servers(DEFAULT_SERVERS)
+
+
 def supervise(argv):
     """Abre a janela e a reabre sozinha se o programa fechar por erro."""
     cmd = [sys.executable, str(Path(__file__).resolve())] + argv
@@ -1743,7 +1952,7 @@ def run_headless(args):
     _l, w, h, fps = QUALITIES[cfg["quality"]]
     camera.select(CAMERA_TEST if args.teste else cfg.get("camera_name"), w, h, fps)
     mic.select(CAMERA_TEST if args.teste else cfg.get("mic_name"))
-    engine = Engine(cfg, camera, mic, args.sinalizacao)
+    engine = Engine(cfg, camera, mic, server_list(cfg, args))
     engine.start()
     print("Link:", viewer_link(cfg))
     try:
@@ -1761,7 +1970,7 @@ def main():
     parser.add_argument("--configurar", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--teste", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--sem-janela", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--sinalizacao", default=DEFAULT_SIGNAL, help=argparse.SUPPRESS)
+    parser.add_argument("--servidores", default=None, help=argparse.SUPPRESS)
     parser.add_argument("--config", default=None, help=argparse.SUPPRESS)
     args = parser.parse_args()
 

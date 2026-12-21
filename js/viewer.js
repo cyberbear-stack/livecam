@@ -3,18 +3,18 @@
   const $ = id => document.getElementById(id);
 
   const room = roomFromUrl();
-  const hostId = "livecam-" + room;
 
-  let ws = null;          // conexão com o servidor de sinalização
+  let key = null;         // chave derivada da senha
+  let topic = null;       // canal nos servidores MQTT
+  let attempt = null;     // tentativa atual: { vid, links, route }
   let pc = null;          // conexão de vídeo com o transmissor
   let channel = null;     // canal para avisar que ainda estamos assistindo
-  let password = null;
   let wanted = false;     // o usuário quer assistir
   let accepted = false;   // a senha já foi aceita nesta sessão
   let streaming = false;  // o vídeo já chegou nesta tentativa
   let retryTimer = null;
+  let reachTimer = null;
   let replyTimer = null;
-  let clockTimer = null;
   let lastDecoded = -1;
   let lastDecodedAt = 0;
   let frozen = false;
@@ -27,19 +27,11 @@
 
   // ---------- Utilidades ----------
 
-  function signal(socket, type, payload) {
-    if (socket && socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type, dst: hostId, payload }));
-    }
-  }
-
-  function showClock(show) {
-    $("clock").classList.toggle("hidden", !show);
-    if (clockTimer) {
-      clearInterval(clockTimer);
-      clockTimer = null;
-    }
-    if (show) clockTimer = startLiveClock("clock");
+  async function send(a, link, obj) {
+    obj.dir = "v";
+    obj.vid = a.vid;
+    const c = await liveCamSeal(key, a.vid, obj);
+    link.sendToHost({ v: 2, from: a.vid, c });
   }
 
   function waitForIce(peer, ms) {
@@ -60,17 +52,25 @@
   // Zera as referências ANTES de fechar, para que os eventos disparados
   // pelo próprio fechamento sejam ignorados.
   function teardown() {
-    const [oldWs, oldPc, oldChannel] = [ws, pc, channel];
-    ws = null;
+    const a = attempt;
+    const [oldPc, oldChannel] = [pc, channel];
+    attempt = null;
     pc = null;
     channel = null;
     streaming = false;
+    clearTimeout(reachTimer);
     clearTimeout(replyTimer);
-    replyTimer = null;
-    signal(oldWs, "OFFER", { t: "bye" });   // libera a vaga na hora
+    if (a) {
+      const closeAll = () => a.links.forEach(l => { try { l.close(); } catch (_) {} });
+      if (a.route) {
+        // Avisa o transmissor para liberar a vaga na hora.
+        send(a, a.route, { t: "bye" }).catch(() => {}).finally(() => setTimeout(closeAll, 300));
+      } else {
+        closeAll();
+      }
+    }
     try { oldChannel?.close(); } catch (_) {}
     try { oldPc?.close(); } catch (_) {}
-    try { oldWs?.close(); } catch (_) {}
   }
 
   function stop(message, error = false) {
@@ -80,7 +80,6 @@
     retryTimer = null;
     teardown();
     $("screen").srcObject = null;
-    showClock(false);
     $("connect").disabled = false;
     $("disconnect").disabled = true;
     $("password").disabled = false;
@@ -88,21 +87,38 @@
     if (message) setMessage(message, error);
   }
 
-  function retry(ms, message) {
+  function retry(ms, message, error = false, status = "Reconectando") {
     if (!wanted || retryTimer) return;
     teardown();
-    setStatus("Reconectando");
-    setMessage(message);
+    setStatus(status);
+    setMessage(message, error);
     retryTimer = setTimeout(() => {
       retryTimer = null;
       if (wanted) connect();
     }, ms);
   }
 
+  function unreachable() {
+    retry(10000,
+      "Não foi possível acessar os servidores de conexão. Verifique a internet deste " +
+      "aparelho (redes de empresa ou escola podem bloquear). Tentando novamente…",
+      true, "Sem conexão");
+  }
+
+  function noReply() {
+    if (accepted) {
+      retry(5000, "O transmissor não respondeu. Tentando novamente…");
+    } else {
+      retry(10000,
+        "O transmissor não respondeu. Confira se a janela do LiveCam Transmissor está " +
+        "aberta e mostrando “NO AR”. Tentando novamente…",
+        true, "Aguardando transmissor");
+    }
+  }
+
   function lost() {
     if (!wanted) return;
-    if (accepted) retry(4000, "Conexão perdida. Reconectando…");
-    else stop("Não foi possível conectar. Verifique se o transmissor está ligado.", true);
+    retry(4000, "Conexão perdida. Reconectando…");
   }
 
   // ---------- Conexão ----------
@@ -111,82 +127,87 @@
     teardown();
     setStatus("Conectando");
 
-    const myId = "livecamv-" + randomHex(12);
-    const token = randomHex(8);
-    const socket = new WebSocket(
-      `${LIVECAM_SIGNAL}peerjs?key=peerjs&id=${myId}&token=${token}&version=1.5.5`
-    );
-    ws = socket;
+    const a = { vid: randomHex(12), links: [], route: null, ready: 0 };
+    attempt = a;
 
-    socket.onmessage = event => {
-      if (ws !== socket) return;
-      let msg;
-      try { msg = JSON.parse(event.data); } catch (_) { return; }
-      onSignal(socket, msg);
+    const handlers = {
+      onReady: link => {
+        if (attempt !== a) return;
+        a.ready++;
+        send(a, link, { t: "hello" }).catch(() => {});
+      },
+      onMessage: (env, link) => {
+        if (attempt === a) onEnvelope(a, env, link);
+      },
+      onClose: () => {
+        if (attempt !== a || streaming) return;
+        if (a.links.every(l => l.dead)) {
+          if (a.ready === 0) unreachable();
+          else if (a.route) lost();
+          else noReply();
+        }
+      }
     };
 
-    socket.onclose = () => {
-      if (ws !== socket) return;
-      ws = null;
-      // Com o vídeo já chegando, a sinalização não é mais necessária.
-      if (!streaming) lost();
-    };
+    for (const spec of LIVECAM_SERVERS) {
+      try {
+        const link = makeLink(spec, { vid: a.vid, room, topic }, handlers);
+        if (link) a.links.push(link);
+      } catch (_) {}
+    }
+    for (const link of a.links.slice()) {
+      try { link.start(); } catch (_) { link.dead = true; }
+    }
 
-    // Se o transmissor não responder, desiste desta tentativa.
+    // Nenhum servidor respondeu.
+    reachTimer = setTimeout(() => {
+      if (attempt === a && a.ready === 0) unreachable();
+    }, 15000);
+
+    // Servidores ok, mas o transmissor não respondeu.
     replyTimer = setTimeout(() => {
-      if (!streaming) {
-        if (accepted) retry(5000, "O transmissor não respondeu. Tentando novamente…");
-        else stop("O transmissor não respondeu. Verifique se ele está ligado.", true);
+      if (attempt === a && !streaming) {
+        if (a.ready === 0) unreachable();
+        else noReply();
       }
     }, 30000);
   }
 
-  async function onSignal(socket, msg) {
-    if (msg.type === "OPEN") {
-      signal(socket, "OFFER", { t: "hello" });
+  async function onEnvelope(a, env, link) {
+    if (!env || env.v !== 2) return;
+    if (env.denied) {
+      if (!a.route) stop("Senha incorreta.", true);
       return;
     }
-    if (msg.type === "ID-TAKEN") {
-      retry(1000, "Conectando…");
+    if (!env.c) return;
+
+    let msg;
+    try {
+      msg = await liveCamOpen(key, a.vid, env.c);
+    } catch (_) {
       return;
     }
-    if (msg.type === "EXPIRE" && msg.src === hostId) {
-      if (accepted) retry(5000, "Transmissão fora do ar. Tentando novamente…");
-      else stop("Transmissão não encontrada. Verifique se o programa transmissor está ligado.", true);
-      return;
-    }
-    if (msg.type !== "ANSWER" || msg.src !== hostId) return;
+    if (attempt !== a || msg.dir !== "h" || msg.vid !== a.vid) return;
 
-    const p = msg.payload || {};
-
-    if (p.t === "challenge") {
-      try {
-        const proof = await liveCamProof(password, room, p.nonce);
-        signal(socket, "OFFER", { t: "proof", proof });
-      } catch (_) {
-        stop("Falha na autenticação.", true);
-      }
-
-    } else if (p.t === "denied") {
-      stop("Senha incorreta.", true);
-
-    } else if (p.t === "full") {
-      retry(30000, "Limite de cinco espectadores atingido. Tentando novamente em 30 segundos…");
-
-    } else if (p.t === "offer") {
+    if (msg.t === "offer") {
+      if (a.route) return;            // a mesma oferta chegou por outro servidor
+      a.route = link;
       accepted = true;
       setStatus("Autenticado");
-      setMessage("Senha aceita. Conectando o vídeo...");
-      // O transmissor informa os servidores de conexão (STUN/TURN) a usar.
-      const ice = Array.isArray(p.ice) && p.ice.length ? p.ice : LIVECAM_ICE_SERVERS;
-      await startVideo(socket, p.sdp, ice);
+      setMessage("Senha aceita. Conectando o vídeo…");
+      const ice = Array.isArray(msg.ice) && msg.ice.length ? msg.ice : LIVECAM_ICE_SERVERS;
+      await startVideo(a, msg.sdp, ice);
 
-    } else if (p.t === "bye") {
-      if (accepted) retry(5000, "O transmissor reiniciou. Reconectando…");
+    } else if (msg.t === "full") {
+      retry(30000, "Limite de cinco espectadores atingido. Tentando novamente em 30 segundos…",
+            true, "Lotado");
+
+    } else if (msg.t === "bye") {
+      retry(3000, "O transmissor reiniciou. Reconectando…");
     }
   }
 
-  async function startVideo(socket, sdp, iceServers) {
+  async function startVideo(a, sdp, iceServers) {
     let peer;
     try {
       peer = new RTCPeerConnection({ iceServers });
@@ -213,7 +234,12 @@
       const state = peer.connectionState;
       clearTimeout(unstableTimer);
       if (state === "failed" || state === "closed") {
-        lost();
+        if (!streaming) {
+          retry(5000, "A conexão direta de vídeo não foi possível nesta rede. " +
+                      "Tentando novamente…", true);
+        } else {
+          lost();
+        }
       } else if (state === "disconnected") {
         setStatus("Sinal instável");
         // Se não se recuperar em 8 s, reconecta do zero.
@@ -227,8 +253,8 @@
       await peer.setRemoteDescription({ type: "offer", sdp });
       await peer.setLocalDescription(await peer.createAnswer());
       await waitForIce(peer, 4000);
-      if (pc !== peer) return;
-      signal(socket, "OFFER", { t: "answer", sdp: peer.localDescription.sdp });
+      if (pc !== peer || attempt !== a) return;
+      await send(a, a.route, { t: "answer", sdp: peer.localDescription.sdp });
     } catch (_) {
       lost();
     }
@@ -241,12 +267,11 @@
     if (!streaming) {
       streaming = true;
       clearTimeout(replyTimer);
+      clearTimeout(reachTimer);
       lastDecoded = -1;
       lastDecodedAt = Date.now();
       frozen = false;
       $("disconnect").disabled = false;
-      // A data e a hora já vêm gravadas na imagem pelo transmissor.
-      showClock(false);
       setStatus("Ao vivo");
       setMessage("Conectado. Recebendo transmissão em tempo real.");
     }
@@ -288,39 +313,48 @@
     } else if (now - lastDecodedAt > 8000 && !frozen) {
       frozen = true;
       setStatus("Sem imagem");
-      setMessage("A imagem parou. Aguardando a câmera voltar…");
+      setMessage("A imagem parou. Aguardando…");
     }
   }
 
-  // A cada 5 s: sinal de vida para o transmissor e para o servidor,
+  // A cada 5 s: sinal de vida para o transmissor e para os servidores,
   // e conferência da imagem.
   startTicker(() => {
     if (channel && channel.readyState === "open") {
       try { channel.send("ping"); } catch (_) {}
     }
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "HEARTBEAT" }));
-    }
+    if (attempt) attempt.links.forEach(l => { try { l.ping(); } catch (_) {} });
     checkFrames();
   }, 5000);
 
   // ---------- Botões ----------
 
-  $("form").addEventListener("submit", e => {
+  $("form").addEventListener("submit", async e => {
     e.preventDefault();
-    password = $("password").value;
+    const password = $("password").value;
 
     if (!password) {
       setMessage("Digite a senha.", true);
       return;
     }
 
+    $("connect").disabled = true;
+    $("password").disabled = true;
+    setMessage("Preparando…");
+    try {
+      key = await liveCamKey(password, room);
+      topic = await liveCamTopic(room);
+    } catch (_) {
+      $("connect").disabled = false;
+      $("password").disabled = false;
+      setMessage("Este navegador não é compatível. Use Chrome, Edge, Safari ou Firefox atualizados.", true);
+      return;
+    }
+
     wanted = true;
     accepted = false;
-    $("connect").disabled = true;
     $("disconnect").disabled = false;
-    $("password").disabled = true;
-    setMessage("Conectando ao transmissor...");
+    setMessage("Conectando ao transmissor…");
     connect();
   });
 
