@@ -177,15 +177,22 @@
       accepted = true;
       setStatus("Autenticado");
       setMessage("Senha aceita. Conectando o vídeo...");
-      await startVideo(socket, p.sdp);
+      // O transmissor informa os servidores de conexão (STUN/TURN) a usar.
+      const ice = Array.isArray(p.ice) && p.ice.length ? p.ice : LIVECAM_ICE_SERVERS;
+      await startVideo(socket, p.sdp, ice);
 
     } else if (p.t === "bye") {
       if (accepted) retry(5000, "O transmissor reiniciou. Reconectando…");
     }
   }
 
-  async function startVideo(socket, sdp) {
-    const peer = new RTCPeerConnection({ iceServers: LIVECAM_ICE_SERVERS });
+  async function startVideo(socket, sdp, iceServers) {
+    let peer;
+    try {
+      peer = new RTCPeerConnection({ iceServers });
+    } catch (_) {
+      peer = new RTCPeerConnection({ iceServers: LIVECAM_ICE_SERVERS });
+    }
     pc = peer;
     const remote = new MediaStream();
 
@@ -238,7 +245,8 @@
       lastDecodedAt = Date.now();
       frozen = false;
       $("disconnect").disabled = false;
-      showClock(true);
+      // A data e a hora já vêm gravadas na imagem pelo transmissor.
+      showClock(false);
       setStatus("Ao vivo");
       setMessage("Conectado. Recebendo transmissão em tempo real.");
     }

@@ -5,8 +5,9 @@ if /i "%~1"=="admin" goto admin
 
 title Desinstalar o LiveCam Transmissor
 echo.
-echo  Isto remove o inicio automatico, os atalhos e as protecoes do Windows Update.
-echo  Feche a janela do LiveCam Transmissor antes de continuar.
+echo  Isto remove o inicio automatico, os atalhos, a regra do Firewall
+echo  e as protecoes do Windows Update.
+echo  FECHE a janela do LiveCam Transmissor antes de continuar.
 echo.
 pause
 
@@ -32,6 +33,12 @@ set "AU=HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU"
 reg delete "%AU%" /v NoAutoRebootWithLoggedOnUsers /f >nul 2>&1
 reg delete "%AU%" /v NoAutoUpdate /f >nul 2>&1
 reg delete "%AU%" /v AUOptions /f >nul 2>&1
-echo  Windows Update voltou ao normal.
+set "WU=HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate"
+reg delete "%WU%" /v SetActiveHours /f >nul 2>&1
+reg delete "%WU%" /v ActiveHoursStart /f >nul 2>&1
+reg delete "%WU%" /v ActiveHoursEnd /f >nul 2>&1
+reg delete "%WU%" /v SetAutoRestartNotificationDisable /f >nul 2>&1
+netsh advfirewall firewall delete rule name="LiveCam Transmissor" >nul 2>&1
+echo  Windows Update e Firewall voltaram ao normal.
 timeout /t 2 /nobreak >nul
 exit /b 0
