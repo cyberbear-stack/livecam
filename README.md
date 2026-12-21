@@ -12,7 +12,8 @@ Não precisa instalar nada: basta abrir o site, permitir a câmera e transmitir.
 - Botão para silenciar o microfone
 - Relógio sobre a imagem
 - Continua transmitindo com o computador bloqueado (Windows + L)
-- Reconexão automática
+- Reativa a câmera e reconecta sozinho
+- Registro de eventos para diagnóstico
 - Sem gravação e sem armazenamento de vídeo ou áudio
 
 ## Instalação (uma vez só)
@@ -45,14 +46,46 @@ de novo, os espectadores usam o mesmo link e se reconectam sozinhos.
 
 Abra o link recebido, digite a senha e clique em **Conectar**.
 
-## Para não parar de transmitir
+## Para não parar de transmitir (Windows + L)
 
-- **Não feche a aba** do transmissor (minimizar pode).
-- O computador **não pode entrar em suspensão**: em *Configurações do Windows →
-  Sistema → Energia*, deixe **"Suspender" como "Nunca"** quando ligado na
-  tomada. Bloquear a tela pode; suspender, não.
-- Teste uma vez: inicie, bloqueie com Windows + L e assista pelo celular no 4G
-  por alguns minutos.
+A página tem várias proteções automáticas contra o bloqueio de tela:
+
+- **Mantém a aba ativa:** toca um som contínuo, baixo demais para ser ouvido,
+  e segura uma "trava" do navegador. Assim o Chrome/Edge não pausa nem congela
+  a aba, e o Windows não entra em suspensão enquanto ela toca.
+- **Reativa a câmera e o microfone sozinha:** se o Windows tomar ou desligar a
+  câmera durante o bloqueio, ou se a imagem parar de sair por 12 segundos, a
+  câmera é reaberta e trocada para todos os espectadores, sem derrubar
+  ninguém.
+- **Reconecta ao servidor** e remove espectadores que sumiram, mesmo com a
+  tela bloqueada.
+- **Do lado de quem assiste:** se a imagem congelar, a página avisa e
+  reconecta sozinha.
+
+### Proteção máxima (recomendado)
+
+No painel do transmissor, clique em **Baixar atalho para Windows** (uma vez
+só) e passe a abrir a transmissão sempre por esse atalho, com dois cliques. Ele
+abre o Chrome/Edge numa janela própria configurada para nunca pausar a página
+quando o computador é bloqueado. Se o navegador perguntar, escolha **Manter**
+o arquivo. Na primeira vez, permita a câmera de novo nessa janela. O link dos
+espectadores continua o mesmo.
+
+### Se ainda assim parar
+
+1. Desbloqueie o computador e abra **Registro de eventos**, no fim do painel
+   do transmissor. Ele mostra o que aconteceu e em que horário, por exemplo
+   *"A página ficou 300 s parada"* ou *"Câmera foi desligada pelo sistema"*.
+   Use **Copiar registro** para enviar a quem for ajudar.
+2. Se o registro mostrar a página parada por muito tempo, o Windows suspendeu
+   o computador. Em *Configurações → Sistema → Energia*, deixe **Suspender**
+   como **Nunca** na tomada.
+3. Se o notebook tiver **reconhecimento facial (Windows Hello)** usando a mesma
+   webcam, a tela de bloqueio pode tomar a câmera por alguns segundos. A página
+   reativa a câmera sozinha; para evitar até essa pausa, desative o
+   reconhecimento facial em *Configurações → Contas → Opções de entrada*.
+
+Não feche a aba do transmissor (minimizar pode).
 
 ## Privacidade
 

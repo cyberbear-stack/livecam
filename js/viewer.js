@@ -13,6 +13,9 @@
   let password = null;
   let wanted = false;     // o usuário quer assistir
   let accepted = false;   // a senha já foi aceita nesta sessão
+  let lastDecoded = -1;   // quadros de vídeo recebidos
+  let lastDecodedAt = 0;
+  let frozen = false;
 
   if (!room) {
     setMessage("Link inválido. Abra o link enviado por quem está transmitindo.", true);
@@ -127,6 +130,9 @@
 
       incoming.on("stream", remoteStream => {
         if (call !== incoming) return;
+        lastDecoded = -1;
+        lastDecodedAt = Date.now();
+        frozen = false;
         const video = $("screen");
         if (video.srcObject !== remoteStream) video.srcObject = remoteStream;
 
@@ -166,11 +172,45 @@
     });
   }
 
-  // Sinal de vida para o transmissor saber que ainda estamos assistindo.
+  // Confere se a imagem continua chegando. Se congelar, avisa; se ficar
+  // congelada por muito tempo, reconecta.
+  async function checkFrames() {
+    const pc = call?.peerConnection;
+    if (!pc || !lastDecodedAt) return;
+
+    let decoded = null;
+    try {
+      const stats = await pc.getStats();
+      stats.forEach(r => {
+        if (r.type === "inbound-rtp" && r.kind === "video") decoded = r.framesDecoded || 0;
+      });
+    } catch (_) {}
+    if (decoded === null) return;
+
+    const now = Date.now();
+    if (decoded !== lastDecoded) {
+      lastDecoded = decoded;
+      lastDecodedAt = now;
+      if (frozen) {
+        frozen = false;
+        setStatus("Ao vivo");
+        setMessage("Conectado. Recebendo transmissão em tempo real.");
+      }
+    } else if (now - lastDecodedAt > 45000) {
+      retry(1000, "A imagem não voltou. Reconectando…");
+    } else if (now - lastDecodedAt > 10000 && !frozen) {
+      frozen = true;
+      setStatus("Sem imagem");
+      setMessage("A imagem parou. Aguardando a câmera voltar…");
+    }
+  }
+
+  // A cada 5 s: sinal de vida para o transmissor e conferência da imagem.
   startTicker(() => {
     if (conn?.open) {
       try { conn.send({ type: "ping" }); } catch (_) {}
     }
+    checkFrames();
   }, 5000);
 
   // ---------- Botões ----------

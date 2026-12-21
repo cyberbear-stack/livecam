@@ -280,3 +280,30 @@ footer a {
     flex-direction: column;
   }
 }
+
+/* Registro de eventos */
+
+.log {
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 12px;
+}
+
+.log summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.log pre {
+  max-height: 260px;
+  overflow: auto;
+  background: #0d1527;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 10px 12px;
+  font: 12px/1.5 ui-monospace, Consolas, monospace;
+  color: #c9d6ee;
+  white-space: pre-wrap;
+  min-height: 40px;
+}
