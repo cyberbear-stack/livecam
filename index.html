@@ -1,38 +1,46 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-  <meta charset="utf-8">
+  <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="LiveCam - câmera ao vivo">
   <meta name="robots" content="noindex, nofollow">
-  <title>Câmera</title>
-  <link rel="stylesheet" href="css/estilo.css">
+  <title>LiveCam</title>
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div id="tela-senha" class="centro">
-    <form id="form-senha" class="cartao" autocomplete="off">
+  <main class="shell">
+    <header>
+      <div class="brand">Live<span>Cam</span></div>
+      <p>Transmissão ao vivo, sem gravação.</p>
+    </header>
+
+    <section class="panel">
       <h1>Câmera ao vivo</h1>
-      <p class="sub">Digite a senha para assistir.</p>
-      <label for="senha">Senha</label>
-      <input id="senha" type="password" required autofocus>
-      <button id="btn-entrar" class="largura-total" type="submit">Assistir</button>
-      <div id="msg" class="msg"></div>
-    </form>
-  </div>
 
-  <div id="player" class="oculto">
-    <video id="video" autoplay playsinline></video>
-    <div id="aviso-central" class="oculto"></div>
-    <div id="barra">
-      <span class="estado"><span id="ponto" class="ponto"></span><span id="estado-texto">Conectando…</span></span>
-      <button id="btn-som" type="button">Ativar som</button>
-      <button id="btn-tela" type="button">Tela cheia</button>
-      <button id="btn-sair" type="button">Sair</button>
-    </div>
-  </div>
+      <p class="muted">
+        Escolha como deseja utilizar esta instalação.
+      </p>
 
-  <script src="js/vendor/peerjs.min.js"></script>
-  <script src="js/config.js"></script>
-  <script src="js/common.js"></script>
-  <script src="js/assistir.js"></script>
+      <div class="actions">
+        <a class="button primary" href="host.html">
+          Iniciar transmissão
+        </a>
+
+        <a class="button" href="viewer.html">
+          Assistir transmissão
+        </a>
+      </div>
+
+      <p class="fine">
+        Para assistir, use o link enviado por quem está transmitindo.
+        Permita o acesso à câmera e ao microfone quando o navegador solicitar.
+      </p>
+    </section>
+
+    <footer>
+      LiveCam · WebRTC · Sem gravação
+    </footer>
+  </main>
 </body>
 </html>
