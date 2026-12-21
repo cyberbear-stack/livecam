@@ -1,0 +1,6 @@
+aiortc==1.17.2
+av==19.1.0
+numpy==2.5.5
+opencv-python==5.1.0.95
+sounddevice==0.5.6
+websockets==17.4

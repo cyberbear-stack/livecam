@@ -1,108 +1,93 @@
 # LiveCam
 
-Transmissão de webcam e áudio ao vivo pelo navegador, hospedada no GitHub Pages.
-Não precisa instalar nada: basta abrir o site, permitir a câmera e transmitir.
+Câmera ao vivo para até **5 pessoas**, com **senha**, sem gravação.
 
-## Funcionalidades
+- **Transmissão:** um programa no Windows (`transmissor-windows/`) captura a
+  webcam e o microfone. Ele roda fora do navegador, então **continua
+  transmitindo com o computador bloqueado (Windows + L)**.
+- **Para assistir:** basta o navegador (Chrome, Edge, Safari, Firefox,
+  inclusive no celular), pelo site publicado no GitHub Pages.
 
-- Funciona só no navegador (Chrome, Edge, Firefox, Safari)
-- Webcam e áudio ao vivo
-- Até 5 espectadores ao mesmo tempo
-- Acesso por senha
-- Botão para silenciar o microfone
-- Relógio sobre a imagem
-- Continua transmitindo com o computador bloqueado (Windows + L)
-- Reativa a câmera e reconecta sozinho
-- Registro de eventos para diagnóstico
-- Sem gravação e sem armazenamento de vídeo ou áudio
-
-## Instalação (uma vez só)
+## 1. Publicar o site (uma vez só)
 
 1. Crie um repositório público chamado `livecam` no GitHub.
 2. Envie todos os arquivos desta pasta para a raiz do repositório.
-3. No repositório, abra **Settings → Pages**.
-4. Em **Source**, escolha **Deploy from a branch**.
-5. Selecione a branch **main** e a pasta **/(root)**.
-6. Clique em **Save**.
+3. No repositório: **Settings → Pages → Deploy from a branch →
+   main / (root) → Save**.
+4. Em 1 ou 2 minutos o site estará em `https://SEU_USUARIO.github.io/livecam/`.
 
-Em 1 ou 2 minutos o site estará em:
+## 2. Instalar o transmissor no computador da câmera (uma vez só)
 
-```
-https://SEU_USUARIO.github.io/livecam/
-```
+1. Copie a pasta `transmissor-windows` para o computador da câmera, num lugar
+   fixo (exemplo: `C:\LiveCam`).
+2. Dê dois cliques em **`INSTALAR.bat`**. Ele:
+   - instala o Python, se precisar, e os componentes;
+   - pergunta o endereço do site, a **senha**, a câmera, o microfone e a
+     qualidade;
+   - pede permissão de administrador (clique em **Sim**) para aplicar as
+     proteções do Windows (veja abaixo);
+   - cria o atalho **LiveCam Transmissor** na Área de Trabalho e faz o
+     programa abrir sozinho sempre que o Windows iniciar.
+3. A janela do transmissor abre e mostra o **link para os espectadores**.
+   Envie o link e a senha para quem vai assistir.
 
-## Como transmitir
+Pronto. Pode bloquear o computador com **Windows + L**. Só não feche a janela
+do transmissor (minimizar pode).
 
-1. No computador com a webcam, abra o site e clique em **Iniciar transmissão**.
-2. Crie uma senha (mínimo 8 caracteres).
-3. Clique em **Iniciar transmissão** e permita o acesso à câmera e ao microfone.
-4. Copie o link gerado e envie para os espectadores, junto com a senha.
-5. Deixe a aba aberta. Você pode bloquear o computador com **Windows + L**.
+## O que o transmissor faz para não parar
 
-O link é sempre o mesmo naquele navegador: se a aba for fechada e você iniciar
-de novo, os espectadores usam o mesmo link e se reconectam sozinhos.
+| Problema | Como o programa evita |
+|---|---|
+| Tela bloqueada (Windows + L) | Roda fora do navegador e captura a câmera direto pelo Windows. O bloqueio não pausa o programa. |
+| Computador suspender ou hibernar | Avisa o Windows de que está trabalhando. O instalador também desativa a suspensão na tomada. |
+| Windows "economizar energia" com o programa | Desliga o modo de eficiência e roda com prioridade acima do normal. |
+| Windows Update reiniciar o PC sozinho | O instalador configura o Windows Update para **baixar as atualizações, mas só instalar quando você mandar**, e para nunca reiniciar com você logado. O programa também recusa pedidos de desligar/reiniciar enquanto está aberto. |
+| Câmera ou microfone travarem | Reabre sozinho em poucos segundos, sem derrubar quem está assistindo. |
+| Internet cair | Reconecta sozinho. Quem já está assistindo continua vendo enquanto a conexão direta funcionar. |
+| O programa fechar por erro | Reinicia sozinho em 5 segundos. |
+| Fechar a tampa do notebook | Na tomada, fechar a tampa não faz nada. |
+
+### Atualizações do Windows
+
+Como as atualizações não são mais instaladas sozinhas, instale-as de vez em
+quando, num momento em que a câmera possa ficar fora do ar: **Configurações →
+Windows Update → Instalar**. Depois de reiniciar, faça login. O transmissor
+abre sozinho, e você pode bloquear a tela de novo.
+
+> No Windows **Home**, o próprio Windows pode ignorar parte dessas regras do
+> Windows Update. Se o PC reiniciar mesmo assim, use **Configurações →
+> Windows Update → Pausar atualizações** (até 5 semanas).
 
 ## Como assistir
 
-Abra o link recebido, digite a senha e clique em **Conectar**.
+Abra o link exibido no transmissor (ele termina em `viewer.html?room=...`),
+digite a senha e clique em **Conectar**. Se a conexão cair, a página reconecta
+sozinha.
 
-## Para não parar de transmitir (Windows + L)
+## Mudar a senha, a câmera ou a qualidade
 
-A página tem várias proteções automáticas contra o bloqueio de tela:
+Na pasta `transmissor-windows`, dê dois cliques em **`CONFIGURAR.bat`**.
+Depois feche a janela do transmissor e abra de novo pelo atalho **LiveCam
+Transmissor**. O link continua o mesmo.
 
-- **Mantém a aba ativa:** toca um som contínuo, baixo demais para ser ouvido,
-  e segura uma "trava" do navegador. Assim o Chrome/Edge não pausa nem congela
-  a aba, e o Windows não entra em suspensão enquanto ela toca.
-- **Reativa a câmera e o microfone sozinha:** se o Windows tomar ou desligar a
-  câmera durante o bloqueio, ou se a imagem parar de sair por 12 segundos, a
-  câmera é reaberta e trocada para todos os espectadores, sem derrubar
-  ninguém.
-- **Reconecta ao servidor** e remove espectadores que sumiram, mesmo com a
-  tela bloqueada.
-- **Do lado de quem assiste:** se a imagem congelar, a página avisa e
-  reconecta sozinha.
+## Desinstalar
 
-### Proteção máxima (recomendado)
-
-No painel do transmissor, clique em **Baixar atalho para Windows** (uma vez
-só) e passe a abrir a transmissão sempre por esse atalho, com dois cliques. Ele
-abre o Chrome/Edge numa janela própria configurada para nunca pausar a página
-quando o computador é bloqueado. Se o navegador perguntar, escolha **Manter**
-o arquivo. Na primeira vez, permita a câmera de novo nessa janela. O link dos
-espectadores continua o mesmo.
-
-### Se ainda assim parar
-
-1. Desbloqueie o computador e abra **Registro de eventos**, no fim do painel
-   do transmissor. Ele mostra o que aconteceu e em que horário, por exemplo
-   *"A página ficou 300 s parada"* ou *"Câmera foi desligada pelo sistema"*.
-   Use **Copiar registro** para enviar a quem for ajudar.
-2. Se o registro mostrar a página parada por muito tempo, o Windows suspendeu
-   o computador. Em *Configurações → Sistema → Energia*, deixe **Suspender**
-   como **Nunca** na tomada.
-3. Se o notebook tiver **reconhecimento facial (Windows Hello)** usando a mesma
-   webcam, a tela de bloqueio pode tomar a câmera por alguns segundos. A página
-   reativa a câmera sozinha; para evitar até essa pausa, desative o
-   reconhecimento facial em *Configurações → Contas → Opções de entrada*.
-
-Não feche a aba do transmissor (minimizar pode).
+Dê dois cliques em **`DESINSTALAR.bat`**. Ele remove o início automático, os
+atalhos e as regras do Windows Update.
 
 ## Privacidade
 
-- O vídeo vai **direto** do seu computador para cada espectador (WebRTC,
-  criptografado). Ele não passa pelo GitHub nem por nenhum servidor e não é
-  gravado em lugar nenhum.
-- Um servidor gratuito do PeerJS só faz a "apresentação" inicial entre os
-  navegadores.
-- A senha nunca é enviada pela rede: o espectador prova que a conhece
-  respondendo a um desafio criptográfico.
+- O vídeo vai **direto** do computador da câmera para cada espectador (WebRTC,
+  criptografado). Não passa pelo GitHub nem por nenhum servidor, e nada é
+  gravado.
+- Um servidor gratuito (PeerJS) só faz a "apresentação" inicial entre o
+  transmissor e quem assiste.
+- A senha não é guardada em lugar nenhum: o transmissor guarda apenas uma
+  chave derivada dela. Ela também nunca é enviada pela rede: o espectador
+  prova que a conhece respondendo a um desafio criptográfico.
 
 ## Internet
 
-Cada espectador recebe sua própria cópia do vídeo. Com 5 pessoas assistindo,
-o computador que transmite precisa de cerca de 8 Mbps de upload.
-
-## Relógio
-
-O relógio aparece sobre o vídeo e mostra o horário do aparelho em que está sendo
-exibido.
+Cada espectador recebe sua própria cópia do vídeo. Em 480p, com 5 pessoas,
+o computador da câmera precisa de cerca de 3 a 5 Mbps de upload; em 720p,
+cerca de 8 Mbps.

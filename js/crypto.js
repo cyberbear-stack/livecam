@@ -1,15 +1,14 @@
-// Funções compartilhadas entre o transmissor e o visualizador.
+// Funções compartilhadas do visualizador.
+
+// Servidor gratuito que só "apresenta" o espectador ao transmissor.
+// O vídeo não passa por ele.
+const LIVECAM_SIGNAL = "wss://0.peerjs.com:443/";
 
 // Servidores STUN públicos (ajudam a conexão direta atravessar roteadores).
-const LIVECAM_PEER_OPTIONS = {
-  debug: 1,
-  config: {
-    iceServers: [
-      { urls: "stun:stun.l.google.com:19302" },
-      { urls: "stun:stun.cloudflare.com:3478" }
-    ]
-  }
-};
+const LIVECAM_ICE_SERVERS = [
+  { urls: "stun:stun.l.google.com:19302" },
+  { urls: "stun:stun.cloudflare.com:3478" }
+];
 
 // A senha nunca sai do navegador: o transmissor envia um desafio aleatório
 // e o espectador responde com uma assinatura HMAC feita com a senha.
@@ -41,13 +40,9 @@ async function liveCamProof(password, room, nonce) {
   return toBase64(sig);
 }
 
-function randomRoomId() {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
-}
-
-function randomNonce() {
-  return toBase64(crypto.getRandomValues(new Uint8Array(32)));
+function randomHex(bytes) {
+  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)),
+    b => b.toString(16).padStart(2, "0")).join("");
 }
 
 function roomFromUrl() {
